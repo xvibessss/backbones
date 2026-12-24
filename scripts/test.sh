@@ -362,6 +362,12 @@ T="$(gitrepo)"
 case "$(printf '{"cwd":"%s","tool_input":{"command":"git push"}}' "$T" | CLAUDE_PROJECT_DIR="$T" bash "$BONES" hook)" in "") ok "CRLF file under autocrlf: checked and committed are the same" ;; *) no "CRLF file read as changed" ;; esac
 rm -rf "$T"
 
+# A same-size edit in the same second as a commit: git tells it apart by the index time.
+T="$(gitrepo)"
+( cd "$T" && echo v1 > app && git commit -qam v1 && echo v2 > app && sleep 1.2 && b quick -c true "same-second edit" >/dev/null && b build >/dev/null 2>&1 )
+[ "$(grep app "$T/.bones/build.manifest" | cut -d' ' -f2 | cut -f1)" = "$(git -C "$T" hash-object "$T/app")" ] && ok "same-second, same-size edit is seen" || no "same-second edit missed by the snapshot"
+rm -rf "$T"
+
 # ---- 23. quick: three commands, and task after task on one ledger ----
 T="$(gitrepo)"; mkdir "$T/sub"
 ( cd "$T" && b quick "no check given" >/dev/null 2>&1 ) && no "quick accepted without a check" || ok "quick asks for a check the first time"
@@ -385,11 +391,11 @@ T="$(gitrepo)"
 hook() { # hook <project> <JSON-escaped command> [mode] -> deny | ask | none
   local o; o="$(printf '{"cwd":"%s","permission_mode":"%s","tool_name":"Bash","tool_input":{"command":"%s","description":"git push"}}' "$1" "${3:-default}" "$2" \
     | CLAUDE_PROJECT_DIR="$1" bash "$BONES" hook 2>&1)" || { printf error; return; }
-  case "$o" in "") printf none ;; *'"permissionDecision":"deny"'*) printf deny ;; *'"permissionDecision":"ask"'*) printf ask ;; *) printf 'bad:%s' "$o" ;; esac
+  case "$o" in "") printf none ;; *'"permissionDecision":"deny"'*) printf '%s' "$o" > "$T/.git/last-deny"; printf deny ;; *'"permissionDecision":"ask"'*) printf ask ;; *) printf 'bad:%s' "$o" ;; esac
 }
 expect() { # expect <verdict> <label> <command> [mode]
   local got; got="$(hook "$T" "$3" "${4:-default}")"
-  [ "$got" = "$1" ] && ok "guard: $2 -> $1" || no "guard: $2 -> $got, expected $1" "$3"
+  [ "$got" = "$1" ] && ok "guard: $2 -> $1" || no "guard: $2 -> $got, expected $1" "$3 $(cat "$T/.git/last-deny" 2>/dev/null)"
 }
 expect deny "push with no pipeline" 'git push'
 ( cd "$T" && git branch -M main && b quick -c true "guarded change" >/dev/null && echo v2 > app && b build >/dev/null 2>&1 )

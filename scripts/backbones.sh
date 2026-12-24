@@ -363,7 +363,8 @@ list_worktree() (
   tmp="$(mktemp -d)" || exit 1
   trap 'rm -rf "$tmp"' EXIT
   mkdir "$tmp/objects"
-  [ -f "$idx" ] && { cp "$idx" "$tmp/index" || exit 1; }
+  # -p: git compares file times with the index time to spot edits made in the same second.
+  [ -f "$idx" ] && { cp -p "$idx" "$tmp/index" || exit 1; }
   # git reads the existing blobs too: how it normalizes CRLF depends on them.
   objs="$(cd "$(git rev-parse --git-path objects)" && pwd)" || exit 1
   export GIT_INDEX_FILE="$tmp/index" GIT_OBJECT_DIRECTORY="$tmp/objects" GIT_ALTERNATE_OBJECT_DIRECTORIES="$objs"

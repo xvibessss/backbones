@@ -313,7 +313,7 @@ Commit `.bones/` alongside your work — it's the audit trail.
 bash scripts/test.sh
 ```
 
-137 checks (134 when `gpg` isn't installed): happy path, gate refusals, the build
+138 checks (135 when `gpg` isn't installed): happy path, gate refusals, the build
 gate, twelve tamper attacks on the ledger, gate files, `state.json` and sealed
 history, back+redo, seal and explicit restarts, strict mode, concurrency,
 templates, config files, kill (stop/refusals/tamper/revive), evidence drift,
