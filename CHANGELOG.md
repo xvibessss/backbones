@@ -26,7 +26,7 @@ All notable changes to backbones (called `bones` up to 1.2.0). The format follow
 - The project and its command are now called **backbones**: `backbones`,
   `scripts/backbones.sh`, the `backbones-pipeline` skill and the completions.
 - Nothing changes on disk: `.bones/`, `~/.bonesrc` and the `BONES_*` variables keep
-  their names, so existing pipelines still verify. `scripts/bones.sh` stays as a link,
+  their names, so existing pipelines still verify. `scripts/bones.sh` still runs the tool,
   so an installed `bones` command and CI jobs that call it keep working.
 
 ## 1.3.0 — 2026-11-05

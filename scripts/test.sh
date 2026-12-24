@@ -328,7 +328,7 @@ rm -rf "$T" "$(dirname "$T2")"
 # ---- 21. status --json: machine-readable state for agents and CI ----
 T="$(mkchain)"
 js="$( cd "$T" && bash "$BONES" status --json )"
-if command -v python3 >/dev/null 2>&1; then
+if python3 -c '' >/dev/null 2>&1; then   # on Windows, python3 may only open the Store
   printf '%s' "$js" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["status"]=="active" and d["stage"]==3 and d["current"]["key"]=="spec" and d["current"]["satisfied"] is True' 2>/dev/null \
     && ok "status --json: valid JSON with stage, gate and satisfaction" || no "status --json: wrong or invalid JSON" "$js"
 else

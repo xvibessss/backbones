@@ -41,6 +41,18 @@ set -uo pipefail
 
 BONES_VERSION="1.4.0"
 
+# The push guard runs before every shell command Claude Code makes, and nearly all of
+# them have nothing to do with it: let those go before starting a single process
+# (each one costs tens of milliseconds on Windows).
+HOOK_INPUT=""
+if [ "${1:-}" = hook ]; then
+  IFS= read -r -d '' HOOK_INPUT
+  case "$HOOK_INPUT" in
+    *push*|*merge*|*vercel*|*netlify*|*ntl*|*publish*|*approve*|*kill*|*reset*|*guard*) ;;
+    *) exit 0 ;;
+  esac
+fi
+
 # Resolve this script's real directory (following symlinks, e.g. ~/.local/bin/backbones),
 # so we can find the shipped loop.sh and templates/ regardless of how backbones was invoked.
 _selfdir() {

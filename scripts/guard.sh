@@ -205,16 +205,10 @@ hook_scan() {
 }
 
 cmd_hook() {
-  local input kind rest parsed mode="" words
-  input="$(cat)"
-  # Fast path: almost every command leaves here, before anything is forked.
-  case "$input" in
-    *push*|*merge*|*vercel*|*netlify*|*ntl*|*publish*|*approve*|*kill*|*reset*|*guard*) ;;
-    *) return 0 ;;
-  esac
+  local kind rest parsed mode="" words
   HOOK_ROOT="${CLAUDE_PROJECT_DIR:-$PWD}"; HOOK_BASE=""
   # Fail closed: past this point an error must not read as "go ahead".
-  if ! parsed="$(printf '%s' "$input" | LC_ALL=C awk -f "$SCRIPT_DIR/hook.awk")"; then
+  if ! parsed="$(printf '%s' "$HOOK_INPUT" | LC_ALL=C awk -f "$SCRIPT_DIR/hook.awk")"; then
     printf 'backbones: the push guard could not read this command; refusing it.\n' >&2; exit 2
   fi
   # shellcheck disable=SC2034   # load_config reads .bones/config through it
