@@ -1,8 +1,8 @@
-# bash completion for bones. Enable with:
-#   source /path/to/bones/completions/bones.bash
+# bash completion for backbones. Enable with:
+#   source /path/to/backbones/completions/backbones.bash
 # compgen output is split on purpose (mapfile is not in bash 3.2).
 # shellcheck disable=SC2207
-_bones_complete() {
+_backbones_complete() {
   local cur subs
   cur="${COMP_WORDS[COMP_CWORD]}"
   subs="init status approve build next back kill note log verify seal stats config doctor reset help version"
@@ -19,4 +19,4 @@ _bones_complete() {
     reset)   COMPREPLY=( $(compgen -W "-f" -- "$cur") ) ;;
   esac
 }
-complete -F _bones_complete bones bones.sh
+complete -F _backbones_complete backbones backbones.sh

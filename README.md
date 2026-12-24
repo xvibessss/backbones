@@ -1,11 +1,11 @@
-# bones — the gated, tamper-evident ship pipeline
+# backbones — the gated, tamper-evident ship pipeline
 
-[![CI](https://github.com/xvibessss/bones/actions/workflows/ci.yml/badge.svg)](https://github.com/xvibessss/bones/actions/workflows/ci.yml)
+[![CI](https://github.com/xvibessss/backbones/actions/workflows/ci.yml/badge.svg)](https://github.com/xvibessss/backbones/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 ![bash](https://img.shields.io/badge/bash-3.2%2B-4EAA25?logo=gnubash&logoColor=white)
 ![dependencies](https://img.shields.io/badge/dependencies-none-brightgreen)
 
-`bones` turns a checklist you *could* skip into a **state machine that refuses to
+`backbones` turns a checklist you *could* skip into a **state machine that refuses to
 advance** past an unsatisfied gate — and records every gate into an append-only,
 hash-chained ledger you can later **prove** wasn't faked.
 
@@ -25,12 +25,12 @@ and Linux.
 ## Download & install
 
 ```bash
-git clone https://github.com/xvibessss/bones.git
-cd bones
+git clone https://github.com/xvibessss/backbones.git
+cd backbones
 ./install.sh
 ```
 
-`install.sh` symlinks the `bones` command onto your `PATH` (`~/.local/bin` by
+`install.sh` symlinks the `backbones` command onto your `PATH` (`~/.local/bin` by
 default) — it touches nothing else and is safe to re-run. `./install.sh --uninstall`
 removes the link. If that dir isn't on
 your `PATH` yet, the script tells you the one line to add to your shell profile.
@@ -38,7 +38,7 @@ your `PATH` yet, the script tells you the one line to add to your shell profile.
 Then check your environment and make it yours:
 
 ```bash
-bones doctor                      # sha256, git, loop.sh, gpg, PATH — all green?
+backbones doctor                      # sha256, git, loop.sh, gpg, PATH — all green?
 cp bonesrc.example ~/.bonesrc     # then edit: owner = your name
 ```
 
@@ -46,9 +46,14 @@ cp bonesrc.example ~/.bonesrc     # then edit: owner = your name
 <summary>Manual install (no script)</summary>
 
 ```bash
-ln -s "$PWD/scripts/bones.sh" ~/.local/bin/bones   # any dir on your PATH
+ln -s "$PWD/scripts/backbones.sh" ~/.local/bin/backbones   # any dir on your PATH
 ```
 </details>
+
+**Used it when it was called `bones`?** Your pipelines and settings keep working:
+the `.bones/` folder, `~/.bonesrc` and the `BONES_*` variables keep their names, and
+`scripts/bones.sh` still runs the tool. Re-run `./install.sh` to get the `backbones`
+command.
 
 **Requirements:** `bash`, plus the usual `shasum`/`sha256sum`, `git` (optional but
 recommended — it anchors the audit chain), and `jq` (optional; falls back without
@@ -60,15 +65,15 @@ it). `gpg` only if you want signed owner consent.
 
 ```bash
 cd my-project
-bones init -t .                 # start a pipeline here
-bones status                    # what's the open gate, and what do I do?
+backbones init -t .                 # start a pipeline here
+backbones status                    # what's the open gate, and what do I do?
 # ... do stage 1's work ...
-bones approve "scope + non-goals pinned, riskiest assumption named"
-bones next                      # advances ONLY because the gate is satisfied
+backbones approve "scope + non-goals pinned, riskiest assumption named"
+backbones next                      # advances ONLY because the gate is satisfied
 ```
 
-Every stage is the same rhythm: **do the work → satisfy the gate → `bones next`.**
-`bones status` always tells you which of those you're on.
+Every stage is the same rhythm: **do the work → satisfy the gate → `backbones next`.**
+`backbones status` always tells you which of those you're on.
 
 ---
 
@@ -78,14 +83,14 @@ Every stage is the same rhythm: **do the work → satisfy the gate → `bones ne
 |--|------|--------------|
 | **owner** | the owner's call (kill-or-commit, spec, promote, operate) | `approve -q "<their verbatim words>" "<note>"` — no quote, no pass |
 | **agent** | a judgment call | `approve [-e <evidence>]... "<substantive note>"` — thin notes rejected |
-| **auto** | machine-verified (the build) | `bones build -c "<cmd>" -s <spec>` → passes only on the check's exit 0 |
+| **auto** | machine-verified (the build) | `backbones build -c "<cmd>" -s <spec>` → passes only on the check's exit 0 |
 | **step** | no gate | `next` advances and records it |
 
-- **Owner gates** need *verbatim* consent: `bones approve -q "ship it" "committed"`.
+- **Owner gates** need *verbatim* consent: `backbones approve -q "ship it" "committed"`.
   Strict mode (`init -H`) additionally requires an interactive terminal, so an
   agent running commands through a non-interactive shell can't satisfy them.
 - **The build gate** opens only on a green acceptance check. No sign-off substitutes.
-- **Going back** is normal: `bones back -s 3 -r "council reopened the spec"`. It
+- **Going back** is normal: `backbones back -s 3 -r "council reopened the spec"`. It
   archives the cleared gates (never deletes) and keeps the audit trail.
 
 ---
@@ -97,7 +102,7 @@ record **plus the previous link's hash** (git-style) **plus the git commit** it
 was signed at. So the trail isn't just honest — it's verifiable:
 
 ```bash
-bones verify
+backbones verify
 ```
 
 exits non-zero on any of these:
@@ -105,21 +110,21 @@ exits non-zero on any of these:
 - a ledger link edited, inserted, deleted, reordered or truncated;
 - a gate record (`gates/*.ok`) edited after it was signed;
 - a forged gate file (`touch .bones/gates/8-promote.ok`) that was never signed;
-- a gate revoked by `bones back` and then copied back out of the archive;
+- a gate revoked by `backbones back` and then copied back out of the archive;
 - stages skipped by editing `"stage"` in `state.json`, or a passed gate deleted;
-- a kill undone by editing `state.json` instead of `bones back`, or its record deleted;
-- a chain rewritten or truncated after `bones seal` committed it — even one that
+- a kill undone by editing `state.json` instead of `backbones back`, or its record deleted;
+- a chain rewritten or truncated after `backbones seal` committed it — even one that
   is internally consistent (see below);
 - (with `sign=1`) a GPG signature on owner consent that no longer validates.
 
-**Seal as you go.** `bones seal` verifies the chain, then commits `.bones/` to the
+**Seal as you go.** `backbones seal` verifies the chain, then commits `.bones/` to the
 target repo. From then on `verify` reads every version of the ledger in git
 history and requires each one to be a prefix of the live ledger: the chain only
 ever grows, so anything else is a rewrite.
 
 Starting over in a repo that holds a sealed pipeline is explicit, so it can't be
-confused with a rewrite: `bones reset -f`, commit the removal of `.bones/`, then
-`bones init`. `verify` reports the restart and the commit it happened at.
+confused with a rewrite: `backbones reset -f`, commit the removal of `.bones/`, then
+`backbones init`. `verify` reports the restart and the commit it happened at.
 
 ### Threat model — what the chain does and doesn't prove
 
@@ -131,25 +136,25 @@ consent, GPG signatures made with a key the agent doesn't hold. In short:
 
 | Guarantee | Needs |
 |---|---|
-| Accidental or casual edits, skipped stages, forged/resurrected gates are caught | nothing — `bones verify` |
-| A full, consistent rewrite of `.bones/` is caught | `bones seal` — `verify` compares every sealed version |
+| Accidental or casual edits, skipped stages, forged/resurrected gates are caught | nothing — `backbones verify` |
+| A full, consistent rewrite of `.bones/` is caught | `backbones seal` — `verify` compares every sealed version |
 | …even if the agent also rewrites git history | the seals pushed to a protected branch (no force-push) |
 | "The owner consented" is non-repudiable | `sign=1` with the owner's own GPG key |
 | The agent can't type the owner's approval itself | `init -H` and the agent has no interactive TTY |
 
-bones keeps an honest agent honest and makes a dishonest one leave evidence. It
+backbones keeps an honest agent honest and makes a dishonest one leave evidence. It
 is not a sandbox: it can't stop an agent with full shell access from lying in the
 *content* of a note — which is why owner gates demand verbatim quotes and agent
 gates take `-e` evidence files pinned by sha256.
 
 ### Verify in CI
 
-Make a broken or rewritten chain fail the build of the project that uses bones.
-Add this workflow to **that** project (not to bones itself):
+Make a broken or rewritten chain fail the build of the project that uses backbones.
+Add this workflow to **that** project (not to backbones itself):
 
 ```yaml
-# .github/workflows/bones.yml
-name: bones
+# .github/workflows/backbones.yml
+name: backbones
 on: [push, pull_request]
 jobs:
   verify:
@@ -158,10 +163,10 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0   # full history: verify compares every sealed ledger
-      - name: Verify the bones audit chain
+      - name: Verify the backbones audit chain
         run: |
-          git clone --quiet --depth 1 --branch v1.2.0 https://github.com/xvibessss/bones "$RUNNER_TEMP/bones"
-          bash "$RUNNER_TEMP/bones/scripts/bones.sh" verify
+          git clone --quiet --depth 1 --branch v1.2.0 https://github.com/xvibessss/backbones "$RUNNER_TEMP/backbones"
+          bash "$RUNNER_TEMP/backbones/scripts/bones.sh" verify
 ```
 
 `verify` finds `.bones/` by walking up from the working directory; if your
@@ -203,16 +208,16 @@ templates change later. Add your own TSV under [`templates/`](templates/).
 
 ## Use with Claude Code (optional)
 
-`bones` is a plain CLI and needs nothing else. But if you use
+`backbones` is a plain CLI and needs nothing else. But if you use
 [Claude Code](https://claude.com/claude-code), this repo also ships the skill that
 lets Claude *drive* the pipeline for you while honoring every gate:
 
 ```bash
-ln -s "$PWD/claude-code-skill/bones-pipeline" ~/.claude/skills/bones-pipeline
+ln -s "$PWD/claude-code-skill/backbones-pipeline" ~/.claude/skills/backbones-pipeline
 ln -s "$PWD/claude-code-skill/ship-pipeline"  ~/.claude/skills/ship-pipeline
 ```
 
-Then in a session say **"bones pipeline"** (or run **`/bonespipeline <goal>`**) and
+Then in a session say **"backbones pipeline"** (or run **`/backbonespipeline <goal>`**) and
 Claude runs the stages, stopping at each owner gate to ask *you* for the verbatim
 decision it can't make on your behalf.
 
@@ -222,7 +227,7 @@ decision it can't make on your behalf.
 
 ```bash
 # bash
-echo 'source "'"$PWD"'/completions/bones.bash"' >> ~/.bashrc
+echo 'source "'"$PWD"'/completions/backbones.bash"' >> ~/.bashrc
 # zsh
 echo 'fpath=('"$PWD"'/completions $fpath); autoload -U compinit; compinit' >> ~/.zshrc
 ```
@@ -252,7 +257,7 @@ Commit `.bones/` alongside your work — it's the audit trail.
 bash scripts/test.sh
 ```
 
-63 checks (60 when `gpg` isn't installed): happy path, gate refusals, the build
+64 checks (61 when `gpg` isn't installed): happy path, gate refusals, the build
 gate, twelve tamper attacks on the ledger, gate files, `state.json` and sealed
 history, back+redo, seal and explicit restarts, strict mode, concurrency,
 templates, config files, kill (stop/refusals/tamper/revive), log and stats, the

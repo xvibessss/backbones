@@ -1,6 +1,6 @@
 ---
 name: Feature request
-about: An idea that would make bones more useful
+about: An idea that would make backbones more useful
 labels: enhancement
 ---
 
@@ -8,6 +8,6 @@ labels: enhancement
 
 **What gets in the way today?**
 
-**What would you like bones to do?**
+**What would you like backbones to do?**
 
-**Does it keep bones zero-dependency bash?** If not, why is it worth it?
+**Does it keep backbones zero-dependency bash?** If not, why is it worth it?

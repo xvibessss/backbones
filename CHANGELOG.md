@@ -1,8 +1,17 @@
 # Changelog
 
-All notable changes to bones. The format follows
+All notable changes to backbones (called `bones` up to 1.2.0). The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
 [SemVer](https://semver.org/).
+
+## Unreleased
+
+### Changed
+- The project and its command are now called **backbones**: `backbones`,
+  `scripts/backbones.sh`, the `backbones-pipeline` skill and the completions.
+- Nothing changes on disk: `.bones/`, `~/.bonesrc` and the `BONES_*` variables keep
+  their names, so existing pipelines still verify. `scripts/bones.sh` stays as a link,
+  so an installed `bones` command and CI jobs that call it keep working.
 
 ## 1.2.0 — 2026-11-05
 

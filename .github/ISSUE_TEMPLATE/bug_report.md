@@ -1,20 +1,20 @@
 ---
 name: Bug report
-about: Something bones did that it should not have
+about: Something backbones did that it should not have
 labels: bug
 ---
 
 **Command you ran**
 
 ```
-bones ...
+backbones ...
 ```
 
 **What you expected**
 
 **What happened** (paste the output)
 
-**`bones doctor` output**
+**`backbones doctor` output**
 
 ```
 ```
