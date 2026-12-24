@@ -1,0 +1,4 @@
+# flow=auto
+goal	Say what you want	agent	0
+check	Automatic check	auto	0
+ship	Your OK before it goes live	owner	0

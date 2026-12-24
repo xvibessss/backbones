@@ -4,14 +4,56 @@ All notable changes to backbones (called `bones` up to 1.2.0). The format follow
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
 [SemVer](https://semver.org/).
 
-## Unreleased
+## 1.4.0 — 2026-12-24
+
+### Added
+- `backbones quick`: a three-stage flow for small changes (`quick`, `build`, `approve`).
+  The check command is asked once and remembered in `.bones/check`.
+- `backbones guard on`: a Claude Code hook that refuses `git push`, `gh pr merge`,
+  production deploys and `npm publish` until the owner approved exactly this code, and
+  shows the owner the words before an approval is recorded in their name.
+- `push_free` setting: branches the guard leaves alone.
+- `status --json` has `check_stale`.
 
 ### Changed
+- A green check now holds only while the code is unchanged. `next` and owner approvals
+  refuse, and name the files, when something changed between the check and the go-live
+  gate. `build` from a later stage goes back to the check stage.
+- `init` on a finished pipeline (complete or killed) starts the next task on the same
+  ledger instead of refusing. `verify` treats earlier approvals as closed.
+- `install.sh` works from Git Bash on Windows, where links are copies; scripts keep LF
+  line endings there.
 - The project and its command are now called **backbones**: `backbones`,
   `scripts/backbones.sh`, the `backbones-pipeline` skill and the completions.
 - Nothing changes on disk: `.bones/`, `~/.bonesrc` and the `BONES_*` variables keep
-  their names, so existing pipelines still verify. `scripts/bones.sh` stays as a link,
+  their names, so existing pipelines still verify. `scripts/bones.sh` still runs the tool,
   so an installed `bones` command and CI jobs that call it keep working.
+
+## 1.3.0 — 2026-11-05
+
+### Security
+- `backbones verify` re-hashes every evidence file attached with `approve -e`. A
+  spec edited after the owner signed it, or an evidence file that disappeared, is
+  reported as **evidence drift** — a warning by default, a failure with the new
+  `backbones verify --strict`. Until now the sha256 was recorded but never checked.
+
+### Changed
+- `approve -e` records evidence inside the project relative to its root (not to
+  the directory approve ran from), so `verify` finds it from anywhere and on any
+  clone. Evidence must be a regular file: a directory used to be accepted with an
+  empty hash.
+
+### Fixed
+- A project that was **moved or cloned elsewhere** (a CI checkout, a teammate's
+  machine) kept using the absolute path recorded at `init`: evidence was looked
+  up — and `build`, `seal` and the git binding ran — at the old location. backbones
+  now always works on the directory that holds `.bones/`.
+
+### Added
+- `backbones status --json`: stage, current gate, lifecycle status and chain head
+  for scripts, agents and CI.
+- Completions for `status --json` and `verify --strict`; the README's CI job
+  uses `verify --strict` (75 checks).
 
 ## 1.2.0 — 2026-11-05
 

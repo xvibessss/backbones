@@ -1,6 +1,6 @@
 ---
 name: backbones-pipeline
-description: "Enforced version of the 10-stage ship-pipeline — a state-machine that MECHANICALLY enforces every gate instead of trusting an agent to follow prose. Use whenever the user runs /backbonespipeline, or says 'backbones pipeline', 'enforced pipeline', 'gated build', 'run the pipeline properly', 'don't let me skip steps', or kicks off a big build where the gates must actually hold (kill-or-commit, spec sign-off, council, acceptance-verified build loop, review+security, staging-before-promote, prod smoke, operate/learn). Prefer this over plain ship-pipeline when discipline matters — it refuses to advance past an unsatisfied gate. Not for small one-file edits or quick questions."
+description: "Enforced version of the 10-stage ship-pipeline — a state-machine that MECHANICALLY enforces every gate instead of trusting an agent to follow prose. Use whenever the user runs /backbonespipeline, or says 'backbones pipeline', 'enforced pipeline', 'gated build', 'run the pipeline properly', 'don't let me skip steps', or kicks off a big build where the gates must actually hold (kill-or-commit, spec sign-off, council, acceptance-verified build loop, review+security, staging-before-promote, prod smoke, operate/learn). Prefer this over plain ship-pipeline when discipline matters — it refuses to advance past an unsatisfied gate. For a small fix the user wants checked before it goes live, use its three-step quick mode. Not for quick questions."
 ---
 
 # backbones-pipeline — the ship-pipeline, mechanically gated
@@ -12,6 +12,26 @@ satisfied** — and it distinguishes WHO may satisfy each gate.
 
 Read `ship-pipeline/SKILL.md` for what each stage *does* and why. This skill is the
 **driver** that makes those stages happen in order, gated.
+
+## Small change? Quick mode
+
+```
+backbones quick -c "<check command>" "<what the owner wants>"   # -c only the first time
+# make the change
+backbones build                     # runs the check; fix and re-run until green
+git add … && git commit …           # commit what was checked
+backbones approve -q "<the owner's words>"
+git push                            # its own command, never chained after a commit
+```
+
+- Pick a check that would fail if the change were wrong. `true` proves nothing.
+- Show the owner what changed, ask for the go, and wait. The quote rules below apply.
+- Changed anything after the build? The check is void: run `backbones build` again and
+  ask again. Never look for a way around it.
+- `backbones guard on` makes Claude Code itself refuse a push without that yes. Offer it
+  once in a project that doesn't have it (`backbones guard status`); the owner decides.
+  If a push is refused, do what the message says. Don't push through a script instead.
+- Use the ten stages below when the work needs a spec.
 
 ## Gate types — who holds the pen
 
@@ -62,8 +82,9 @@ terminal — the owner types the approve themselves; a non-interactive agent she
 `backbones` — run from anywhere inside the target (finds `.bones/` by walking up).
 
 ```
-backbones init -t <dir> [-n name] [-T template] [-H]   # start; -T code|ops|research; -H strict
-backbones status                                # where am I, which gate is open, what to do
+backbones quick [-c "<check>"] "<goal>"         # small change, three stages
+backbones init -t <dir> [-n name] [-T template] [-H]   # start; -T code|ops|research|quick; -H strict
+backbones status [--json]                       # where am I, which gate is open, what to do (--json: parse it)
 backbones approve [-q "<quote>"] [-e <file>]... "<note>"   # satisfy current owner/agent gate
 backbones build -c "<acceptance_cmd>" -s <spec.html> [-r rubric] [-R auto|codex|gemini]
                                                # the AUTO gate; passes only on loop.sh exit 0
@@ -72,7 +93,7 @@ backbones kill -q "<owner quote>" -r "<reason>" # owner STOPS the build: termina
 backbones back -s <stage> -r "<reason>"         # regress (archives gate records, keeps audit); revives a killed pipeline
 backbones note "<text>"                         # journal an observation mid-stage
 backbones log                                   # full audit trail: gates + archive + journal
-backbones verify                                # recompute the tamper-evident hash chain
+backbones verify [--strict]                     # recompute the chain + re-hash -e evidence (--strict: drift fails)
 backbones seal                                  # verify, then git-commit .bones/ (later verifies check it only grew)
 backbones stats                                 # per-stage time + regressions from the journal
 backbones config                                # show resolved owner/template/reviewer/sign
