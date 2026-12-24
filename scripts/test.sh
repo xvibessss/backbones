@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 #
-# test.sh — regression suite for bones.sh.
+# test.sh — regression suite for backbones.sh.
 # Fast, self-contained: each test builds a throwaway pipeline in a temp dir.
 # Run:  bash test.sh   (exit 0 = all green)
 #
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
-BONES="$HERE/bones.sh"
-# loop.sh ships beside this script in the repo; let bones auto-discover it
+BONES="$HERE/backbones.sh"
+# loop.sh ships beside this script in the repo; let backbones auto-discover it
 # (this just makes the default explicit and keeps the suite hermetic).
 export BONES_LOOP_SH="${BONES_LOOP_SH:-$HERE/loop.sh}"
 
@@ -30,7 +30,7 @@ scaffold() { # scaffold <dir>
   )
 }
 
-printf '\n== bones regression suite ==\n\n'
+printf '\n== backbones regression suite ==\n\n'
 
 # ---- 1. happy path: full pipeline advances and completes ----
 T="$(mktemp -d)"; scaffold "$T"
@@ -140,7 +140,7 @@ rm -rf "$T"
 if command -v gpg >/dev/null 2>&1; then
   GH="$(mktemp -d)"; chmod 700 "$GH"
   if GNUPGHOME="$GH" gpg --batch --pinentry-mode loopback --passphrase '' \
-       --quick-generate-key "Bones Test <bones@test>" ed25519 sign 0 >/dev/null 2>&1; then
+       --quick-generate-key "Bones Test <backbones@test>" ed25519 sign 0 >/dev/null 2>&1; then
     T="$(mktemp -d)"; ( cd "$T" && git init -q && echo x>f && git add -A && git -c user.email=t@t -c user.name=t commit -qm i >/dev/null )
     GNUPGHOME="$GH" BONES_SIGN=1 bash "$BONES" init -t "$T" >/dev/null 2>&1
     ( cd "$T" && GNUPGHOME="$GH" BONES_SIGN=1 bash "$BONES" approve "scope" >/dev/null && GNUPGHOME="$GH" BONES_SIGN=1 bash "$BONES" next >/dev/null )
@@ -203,7 +203,7 @@ V "$T" && no "deleted passed gate not caught" || ok "attack: deleted record of a
 T="$(mkchain)"; ( cd "$T" && b next >/dev/null && b back -s 3 -r "spec reopened by council" >/dev/null )
 cp "$T"/.bones/gates/archive/*/3-spec.ok "$T/.bones/gates/"
 V "$T" && no "resurrected archived gate not caught" || ok "attack: gate restored from archive after back caught"; rm -rf "$T"
-# Un-killing by flipping the status in state.json instead of `bones back`.
+# Un-killing by flipping the status in state.json instead of `backbones back`.
 T="$(mkchain)"; ( cd "$T" && b kill -q "stop" -r "not worth building" >/dev/null )
 perl -pi -e 's/"status": "killed"/"status": "active"/' "$T/.bones/state.json"
 V "$T" && no "status un-kill via state.json not caught" || ok "attack: un-kill by editing state.json caught"; rm -rf "$T"
@@ -228,8 +228,9 @@ case "$nojq" in *"target=$T"*"stage: 2/10"*) ok "no-jq: state parsed (path with 
 rm -rf "$P"
 
 # ---- 15. CLI hygiene ----
+[ "$(bash "$HERE/bones.sh" version)" = "$(bash "$BONES" version)" ] && ok "old name: scripts/bones.sh still runs the tool" || no "old name: scripts/bones.sh is broken"
 help_out="$(bash "$BONES" help)"
-case "$help_out" in *"Usage: bones"*) ok "help prints usage" ;; *) no "help output broken" ;; esac
+case "$help_out" in *"Usage: backbones"*) ok "help prints usage" ;; *) no "help output broken" ;; esac
 T="$(mktemp -d)"
 ( bash "$BONES" init -t "$T" -n 'bad"name' >/dev/null 2>&1 ) && no "init accepted a quote in the name" || ok "init rejects a name that would break state.json"
 rm -rf "$T"
@@ -256,7 +257,7 @@ rw="$( cd "$T" && bash "$BONES" verify 2>&1 )"
 case "$rw" in *"CHAIN REWRITTEN"*) ok "attack: full rewrite after seal caught" ;; *) no "full rewrite after seal not caught" "$rw" ;; esac
 # the honest path: reset, commit the removal, start over — verify passes and says so
 ( cd "$T" && bash "$BONES" reset -f >/dev/null 2>&1 )
-G "$T" add -A .bones && G "$T" commit -qm "bones: reset" >/dev/null
+G "$T" add -A .bones && G "$T" commit -qm "backbones: reset" >/dev/null
 ( cd "$T" && b init -t . -n again >/dev/null 2>&1 && b approve "scope pinned for the new run" >/dev/null )
 rs="$( cd "$T" && bash "$BONES" verify 2>&1 )"
 case "$rs" in *"CHAIN VERIFIED"*"restarted at git commit"*) ok "explicit reset + commit: new chain verifies, restart reported" ;; *) no "explicit restart not handled" "$rs" ;; esac

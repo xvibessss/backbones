@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 #
-# acceptance-example.sh — a STARTER acceptance command for the bones AUTO gate (stage 5).
+# acceptance-example.sh — a STARTER acceptance command for the backbones AUTO gate (stage 5).
 #
 # The build gate passes only when its acceptance command exits 0:
-#     bones build -c "./check.sh"      (loop.sh runs it; exit 0 = gate opens)
+#     backbones build -c "./check.sh"      (loop.sh runs it; exit 0 = gate opens)
 #
 # A static HTML/CSS/JS deliverable often ships with NO test harness, so there is
 # nothing native for the gate to run. Copy this into your target

@@ -1,7 +1,7 @@
-#compdef bones bones.sh
-# zsh completion for bones. Enable by putting this dir on your fpath, e.g.:
-#   fpath=(/path/to/bones/completions $fpath); autoload -U compinit; compinit
-_bones() {
+#compdef backbones backbones.sh
+# zsh completion for backbones. Enable by putting this dir on your fpath, e.g.:
+#   fpath=(/path/to/backbones/completions $fpath); autoload -U compinit; compinit
+_backbones() {
   local -a subs
   subs=(
     'init:start a pipeline'
@@ -23,7 +23,7 @@ _bones() {
     'version:print the version'
   )
   if (( CURRENT == 2 )); then
-    _describe 'bones command' subs
+    _describe 'backbones command' subs
     return
   fi
   case ${words[2]} in
@@ -38,4 +38,4 @@ _bones() {
     reset)   _arguments '-f[force]' ;;
   esac
 }
-_bones "$@"
+_backbones "$@"

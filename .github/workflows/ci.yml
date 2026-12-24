@@ -28,4 +28,4 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: shellcheck
-        run: shellcheck -S warning scripts/*.sh install.sh completions/bones.bash
+        run: shellcheck -S warning scripts/*.sh install.sh completions/backbones.bash

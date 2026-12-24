@@ -1,4 +1,4 @@
-# bones config — copy to ~/.bonesrc (global) or .bones/config (per-pipeline).
+# backbones config — copy to ~/.bonesrc (global) or .bones/config (per-pipeline).
 # Resolution, last wins: built-in defaults → ~/.bonesrc → .bones/config → env.
 # Env overrides: BONES_OWNER, BONES_TEMPLATE, BONES_REVIEWER, BONES_SIGN.
 

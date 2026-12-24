@@ -1,19 +1,19 @@
 #!/usr/bin/env bash
 #
-# loop.sh — the acceptance-gated build loop behind `bones build` (the auto gate).
+# loop.sh — the acceptance-gated build loop behind `backbones build` (the auto gate).
 #
-# bones.sh (bones build) invokes this as:
+# backbones.sh (backbones build) invokes this as:
 #   loop.sh -t <target> -c "<acceptance_cmd>" -s <spec> [-r <rubric>] [-R auto|codex|gemini] [-n <max>]
 #
-# Contract with bones: this script EXITS 0 iff the acceptance command exits 0.
+# Contract with backbones: this script EXITS 0 iff the acceptance command exits 0.
 # Only that opens the auto gate. Any other exit keeps the gate closed,
-# so the agent fixes the code and re-runs `bones build`.
+# so the agent fixes the code and re-runs `backbones build`.
 #
 # The "loop": if a reviewer CLI (-R codex|gemini) is available on PATH, loop.sh
 # will, between failed acceptance runs, hand the failure + spec/rubric to that
 # reviewer to attempt a fix, then re-check — up to -n iterations. With no
 # reviewer available it runs the check once and reports honestly (the human/agent
-# is the fixer between `bones build` calls).
+# is the fixer between `backbones build` calls).
 #
 set -uo pipefail
 
@@ -33,7 +33,7 @@ while getopts ":t:c:s:r:R:n:" o; do case "$o" in
   \?) die "unknown flag -$OPTARG" ;;
 esac; done
 
-[ -n "$accept" ] || die "no acceptance command — pass -c \"<cmd>\" (bones build -c ...). The gate needs something executable to verify."
+[ -n "$accept" ] || die "no acceptance command — pass -c \"<cmd>\" (backbones build -c ...). The gate needs something executable to verify."
 [ -d "$target" ] || die "target dir not found: $target"
 cd "$target" || die "cannot cd into target: $target"
 
@@ -51,7 +51,7 @@ esac
 # a few when a reviewer CLI can actually attempt fixes.
 [ -n "$maxn" ] || { [ -n "$reviewer_cli" ] && maxn=6 || maxn=1; }
 
-printf '== bones build loop ==\n target : %s\n accept : %s\n spec   : %s\n rubric : %s\n review : %s\n budget : %s iteration(s)\n\n' \
+printf '== backbones build loop ==\n target : %s\n accept : %s\n spec   : %s\n rubric : %s\n review : %s\n budget : %s iteration(s)\n\n' \
   "$target" "$accept" "${spec:-<none>}" "${rubric:-<none>}" "${reviewer_cli:-none available}" "$maxn"
 
 run_accept() { # streams output, returns the command's exit code
@@ -72,7 +72,7 @@ while :; do
 
   if [ "$i" -ge "$maxn" ]; then
     printf '\nloop: budget exhausted (%s iteration(s)); acceptance still failing.\n' "$maxn"
-    printf 'loop: gate stays CLOSED. Fix the code, then re-run `bones build`.\n'
+    printf 'loop: gate stays CLOSED. Fix the code, then re-run `backbones build`.\n'
     exit "$rc"
   fi
 
@@ -90,7 +90,7 @@ while :; do
     esac || say "reviewer '$reviewer_cli' returned non-zero; re-checking anyway"
   else
     printf '\nloop: no reviewer CLI available — nothing here can edit code.\n'
-    printf 'loop: gate stays CLOSED. Fix the code, then re-run `bones build`.\n'
+    printf 'loop: gate stays CLOSED. Fix the code, then re-run `backbones build`.\n'
     exit "$rc"
   fi
   i=$((i+1))

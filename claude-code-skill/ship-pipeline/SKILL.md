@@ -1,6 +1,6 @@
 ---
 name: ship-pipeline
-description: "The 10-stage ship-pipeline — discipline for taking a big build from raw idea to shipped-and-operating, described in prose. Use when the user says 'ship-pipeline', 'run the pipeline', or wants the reference for what each stage does and why. For MECHANICAL enforcement of the gates (refuses to skip a stage), use bones-pipeline instead — this skill is the reference it drives."
+description: "The 10-stage ship-pipeline — discipline for taking a big build from raw idea to shipped-and-operating, described in prose. Use when the user says 'ship-pipeline', 'run the pipeline', or wants the reference for what each stage does and why. For MECHANICAL enforcement of the gates (refuses to skip a stage), use backbones-pipeline instead — this skill is the reference it drives."
 ---
 
 # ship-pipeline — the build discipline (reference)
@@ -9,9 +9,9 @@ Ten stages from raw idea to a thing that runs in production and teaches you
 something. This file explains **what each stage does and why**. To run it with
 the gates *mechanically enforced* (a state machine that refuses to advance past
 an unsatisfied gate, and distinguishes owner vs. agent vs. auto vs. step gates),
-use the **`bones-pipeline`** skill — `bones` is the driver; this is
-the map it follows. `scripts/loop.sh` in the bones repo is the acceptance-gated build
-loop that `bones build` invokes at stage 5.
+use the **`backbones-pipeline`** skill — `backbones` is the driver; this is
+the map it follows. `scripts/loop.sh` in the backbones repo is the acceptance-gated build
+loop that `backbones build` invokes at stage 5.
 
 ## The 10 stages
 
@@ -33,14 +33,14 @@ checkable** — they become stage 5's gate. The owner signs off the spec before 
 **4. Council / second-pass critique** *(agent gate)*
 Adversarial read of the spec *before* building. Run it past a council (multiple
 perspectives / models) or a deliberate second-pass critique: where will this
-break, what's underspecified, what's over-built. A rejection here → `bones back
+break, what's underspecified, what's over-built. A rejection here → `backbones back
 -s 3` to fix the spec. Cheap to fix on paper.
 
 **5. Build loop (acceptance gate)** *(AUTO gate — machine-verified)*
 Build against the spec, then prove it with the acceptance command. Driven by
 `loop.sh`: it runs your acceptance check and the gate opens **only on exit 0**.
 ```
-bones build -c "<acceptance_cmd>" -s <spec.html> [-r <rubric>] [-R auto|codex|gemini]
+backbones build -c "<acceptance_cmd>" -s <spec.html> [-r <rubric>] [-R auto|codex|gemini]
 ```
 No sign-off substitutes for a green check here. If a reviewer CLI is available,
 loop.sh iterates it against the failing check; otherwise you fix and re-run.
@@ -48,7 +48,7 @@ loop.sh iterates it against the failing check; otherwise you fix and re-run.
 **6. Adversarial review + security** *(agent gate)*
 Now that it works, attack it. Code review for correctness/reuse/simplification,
 then a security pass (secrets, injection, authz, unsafe deserialization, supply
-chain). Findings that reopen the build → `bones back -s 5`. Attach the review
+chain). Findings that reopen the build → `backbones back -s 5`. Attach the review
 file as evidence (`approve -e <file>`).
 
 **7. Staging validation** *(agent gate)*
@@ -59,7 +59,7 @@ anything goes live. Attach the staging log or screenshot as evidence.
 
 **8. Promote + production smoke test** *(OWNER gate — the owner's call)*
 The irreversible step: promote to production, then run a smoke test against prod.
-The owner gives the explicit go; a redirect that changes scope is `bones back`, not an
+The owner gives the explicit go; a redirect that changes scope is `backbones back`, not an
 approve. This is an owner gate precisely because it's the point of no easy return.
 
 **9. Present** *(step)*
@@ -68,12 +68,12 @@ audit trail lives. No gate — but leave the record.
 
 **10. Operate + learn** *(OWNER gate — the owner's call)*
 It's live. Watch it, then decide with the owner: double-down, park, or kill. Capture
-what the build taught you (in `bones note`), so the next pipeline starts smarter.
+what the build taught you (in `backbones note`), so the next pipeline starts smarter.
 
 ## Going backward is normal
 
 Council rejects the spec → back to 3. Review reopens the build → back to 5. A
-promote redirect → back to whatever it invalidates. `bones back` archives the
+promote redirect → back to whatever it invalidates. `backbones back` archives the
 cleared gate records (never deletes) and demands a reason — regressions stay part
 of the story.
 

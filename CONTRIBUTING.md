@@ -1,6 +1,6 @@
-# Contributing to bones
+# Contributing to backbones
 
-Thanks for helping. bones is small on purpose: zero-dependency bash, one script,
+Thanks for helping. backbones is small on purpose: zero-dependency bash, one script,
 one test suite. Changes that keep it that way are the easiest to merge.
 
 ## Before you open a pull request
@@ -20,7 +20,7 @@ one test suite. Changes that keep it that way are the easiest to merge.
 5. Keep `shellcheck` clean:
 
    ```bash
-   shellcheck -S warning scripts/*.sh install.sh completions/bones.bash
+   shellcheck -S warning scripts/*.sh install.sh completions/backbones.bash
    ```
 
 CI runs all of this on both platforms for every pull request.
@@ -28,13 +28,13 @@ CI runs all of this on both platforms for every pull request.
 ## Reporting a bug
 
 Open an issue with the command you ran, what you expected, what happened, and
-the output of `bones doctor`.
+the output of `backbones doctor`.
 
 ## Reporting a way to fake a gate
 
-The point of bones is that a gate cannot be skipped or forged without the
+The point of backbones is that a gate cannot be skipped or forged without the
 audit chain noticing. If you find a way to do it (tampering the ledger, a
-`.ok` file or a signature without `bones verify` catching it), please do not
+`.ok` file or a signature without `backbones verify` catching it), please do not
 open a public issue. Use GitHub's private vulnerability reporting instead:
 the **Security** tab of this repository → **Report a vulnerability**. See
 [SECURITY.md](SECURITY.md) for what's in scope.
