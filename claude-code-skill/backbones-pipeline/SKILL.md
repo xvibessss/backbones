@@ -63,7 +63,7 @@ terminal — the owner types the approve themselves; a non-interactive agent she
 
 ```
 backbones init -t <dir> [-n name] [-T template] [-H]   # start; -T code|ops|research; -H strict
-backbones status                                # where am I, which gate is open, what to do
+backbones status [--json]                       # where am I, which gate is open, what to do (--json: parse it)
 backbones approve [-q "<quote>"] [-e <file>]... "<note>"   # satisfy current owner/agent gate
 backbones build -c "<acceptance_cmd>" -s <spec.html> [-r rubric] [-R auto|codex|gemini]
                                                # the AUTO gate; passes only on loop.sh exit 0
@@ -72,7 +72,7 @@ backbones kill -q "<owner quote>" -r "<reason>" # owner STOPS the build: termina
 backbones back -s <stage> -r "<reason>"         # regress (archives gate records, keeps audit); revives a killed pipeline
 backbones note "<text>"                         # journal an observation mid-stage
 backbones log                                   # full audit trail: gates + archive + journal
-backbones verify                                # recompute the tamper-evident hash chain
+backbones verify [--strict]                     # recompute the chain + re-hash -e evidence (--strict: drift fails)
 backbones seal                                  # verify, then git-commit .bones/ (later verifies check it only grew)
 backbones stats                                 # per-stage time + regressions from the journal
 backbones config                                # show resolved owner/template/reviewer/sign

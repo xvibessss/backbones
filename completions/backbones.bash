@@ -17,6 +17,8 @@ _backbones_complete() {
     back)    COMPREPLY=( $(compgen -W "-s -r" -- "$cur") ) ;;
     kill)    COMPREPLY=( $(compgen -W "-q -r" -- "$cur") ) ;;
     reset)   COMPREPLY=( $(compgen -W "-f" -- "$cur") ) ;;
+    status)  COMPREPLY=( $(compgen -W "--json" -- "$cur") ) ;;
+    verify)  COMPREPLY=( $(compgen -W "--strict" -- "$cur") ) ;;
   esac
 }
 complete -F _backbones_complete backbones backbones.sh
