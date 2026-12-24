@@ -13,6 +13,10 @@ SRC="$REPO/scripts/backbones.sh"
 if [ "${1:-}" = "--uninstall" ]; then
   removed=0
   for d in "$HOME/.local/bin" "$HOME/bin" "/usr/local/bin"; do
+    # On Windows it is a launcher script, not a link.
+    if [ -f "$d/backbones" ] && [ ! -L "$d/backbones" ] && grep -qF "exec bash \"$SRC\"" "$d/backbones"; then
+      rm -f "$d/backbones" && echo "✓ removed $d/backbones" && removed=1
+    fi
     # `bones` is the command's name before it became `backbones`.
     for l in "$d/backbones" "$d/bones"; do
       [ -L "$l" ] || continue
@@ -42,7 +46,14 @@ pick_bindir() {
   mkdir -p "$HOME/.local/bin"; printf '%s' "$HOME/.local/bin"
 }
 BIN="$(pick_bindir)"
-ln -sf "$SRC" "$BIN/backbones"
+rm -f "$BIN/backbones"
+ln -s "$SRC" "$BIN/backbones" 2>/dev/null || true
+# Git Bash on Windows copies instead of linking, and a copy can't find the files
+# beside the original: put a one-line launcher there instead.
+if [ ! -L "$BIN/backbones" ]; then
+  printf '#!/usr/bin/env bash\nexec bash "%s" "$@"\n' "$SRC" > "$BIN/backbones"
+  chmod +x "$BIN/backbones"
+fi
 echo "✓ linked  $BIN/backbones → $SRC"
 
 # Is BIN actually on PATH in this shell?

@@ -4,6 +4,7 @@
 _backbones() {
   local -a subs
   subs=(
+    'quick:small change in three steps'
     'init:start a pipeline'
     'status:where am I, which gate is open'
     'approve:satisfy an owner/agent gate'
@@ -16,6 +17,7 @@ _backbones() {
     'verify:recompute the tamper-evident chain'
     'seal:git-commit .bones/ (the external anchor)'
     'stats:per-stage time + regressions'
+    'guard:refuse git push until the owner said yes (Claude Code)'
     'config:show resolved settings'
     'doctor:environment checks'
     'reset:wipe .bones state'
@@ -27,8 +29,10 @@ _backbones() {
     return
   fi
   case ${words[2]} in
+    quick)   _arguments '-c[check command]:cmd:' '-n[name]:name:' '-H[strict owner gate]' ;;
+    guard)   _values 'action' on off status ;;
     init)    _arguments '-t[target dir]:dir:_files -/' '-n[name]:name:' \
-                        '-T[template]:template:(code ops research)' '-H[strict owner gates]' '-f[force]' ;;
+                        '-T[template]:template:(code ops research quick)' '-H[strict owner gates]' '-f[force]' ;;
     approve) _arguments '-q[owner verbatim quote]:quote:' '*-e[evidence file]:file:_files' ;;
     build)   _arguments '-c[acceptance command]:cmd:' '-s[spec file]:file:_files' \
                         '-r[rubric]:file:_files' '-R[reviewer]:reviewer:(auto codex gemini none)' \

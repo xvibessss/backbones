@@ -5,12 +5,14 @@
 _backbones_complete() {
   local cur subs
   cur="${COMP_WORDS[COMP_CWORD]}"
-  subs="init status approve build next back kill note log verify seal stats config doctor reset help version"
+  subs="quick init status approve build next back kill note log verify seal stats guard config doctor reset help version"
   if [ "$COMP_CWORD" -eq 1 ]; then
     COMPREPLY=( $(compgen -W "$subs" -- "$cur") )
     return
   fi
   case "${COMP_WORDS[1]}" in
+    quick)   COMPREPLY=( $(compgen -W "-c -n -H" -- "$cur") ) ;;
+    guard)   COMPREPLY=( $(compgen -W "on off status" -- "$cur") ) ;;
     init)    COMPREPLY=( $(compgen -W "-t -n -T -H -f" -- "$cur") ) ;;
     approve) COMPREPLY=( $(compgen -W "-q -e" -- "$cur") ) ;;
     build)   COMPREPLY=( $(compgen -W "-c -s -r -R -n" -- "$cur") ) ;;

@@ -39,7 +39,7 @@
 #
 set -uo pipefail
 
-BONES_VERSION="1.3.0"
+BONES_VERSION="1.4.0"
 
 # Resolve this script's real directory (following symlinks, e.g. ~/.local/bin/backbones),
 # so we can find the shipped loop.sh and templates/ regardless of how backbones was invoked.
@@ -93,6 +93,7 @@ now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 # → environment (BONES_OWNER, BONES_TEMPLATE, …). Keeps "the owner" as the default
 # owner while making the tool shareable: anyone drops their own ~/.bonesrc.
 OWNER="the owner"; TEMPLATE="code"; REVIEWER="auto"; SIGN="0"
+PUSH_FREE=""   # branches the push guard leaves alone, e.g. "staging preview/*"
 read_config_file() { # read_config_file <path>
   [ -f "$1" ] || return 0
   local key val
@@ -106,6 +107,7 @@ read_config_file() { # read_config_file <path>
       template) TEMPLATE="$val" ;;
       reviewer) REVIEWER="$val" ;;
       sign)     SIGN="$val" ;;
+      push_free) PUSH_FREE="$val" ;;
     esac
   done < "$1"
 }
@@ -116,19 +118,22 @@ load_config() {
   TEMPLATE="${BONES_TEMPLATE:-$TEMPLATE}"
   REVIEWER="${BONES_REVIEWER:-$REVIEWER}"
   SIGN="${BONES_SIGN:-$SIGN}"
+  PUSH_FREE="${BONES_PUSH_FREE:-$PUSH_FREE}"
 }
 OWNER_UP() { printf '%s' "$OWNER" | tr '[:lower:]' '[:upper:]'; }
 
 # --- pipeline stages: built-in "code" arrays are the default & fallback -----
 # A pipeline records its own stage list in .bones/pipeline.tsv (key<TAB>title<TAB>
 # gate<TAB>evidence), so it stays self-describing even if templates change.
+# A "# flow=auto" line in the template makes build/approve advance by themselves.
+FLOW="manual"
 load_stages() {
   local f="${BONES_DIR:-/nonexistent}/pipeline.tsv"
   [ -f "$f" ] || return 0                       # old pipeline → keep built-in arrays
-  STAGE_KEYS=(); STAGE_TITLES=(); STAGE_GATE=(); EVIDENCE_STAGES=" "
+  STAGE_KEYS=(); STAGE_TITLES=(); STAGE_GATE=(); EVIDENCE_STAGES=" "; FLOW="manual"
   local i=0 key title gate ev
   while IFS="$(printf '\t')" read -r key title gate ev; do
-    case "$key" in ''|\#*) continue ;; esac
+    case "$key" in '# flow=auto'*) FLOW="auto"; continue ;; ''|\#*) continue ;; esac
     i=$((i+1))
     STAGE_KEYS+=("$key"); STAGE_TITLES+=("$title"); STAGE_GATE+=("$gate")
     [ "${ev:-0}" = "1" ] && EVIDENCE_STAGES="${EVIDENCE_STAGES}$i "
@@ -144,7 +149,7 @@ write_pipeline_tsv() { # write_pipeline_tsv <dest>
     local i=0 ev
     : > "$dest"
     while [ "$i" -lt "${#STAGE_KEYS[@]}" ]; do
-      ev=0; printf '%s' "$EVIDENCE_STAGES" | grep -q " $((i+1)) " && ev=1
+      ev=0; case "$EVIDENCE_STAGES" in *" $((i+1)) "*) ev=1 ;; esac
       printf '%s\t%s\t%s\t%s\n' "${STAGE_KEYS[$i]}" "${STAGE_TITLES[$i]}" "${STAGE_GATE[$i]}" "$ev" >> "$dest"
       i=$((i+1))
     done
@@ -283,6 +288,7 @@ set_head() { # rewrite state.json's head atomically, preserving all other fields
     "$name" "$target" "$stage" "$created" "$updated" "${strict:-false}" "$status" "$newhead" | atomic_write "$f"
 }
 
+set_status_in() { local BONES_DIR="$1"; set_status "$2"; }
 set_status() { # set_status <newstatus> — rewrite state.json's lifecycle status, preserving all else
   local ns="$1" f="$BONES_DIR/state.json" name target stage created updated strict head
   name="$(json_get "$f" name)"; target="$(json_get "$f" target)"; stage="$(json_get "$f" stage)"
@@ -326,6 +332,98 @@ evidence_of() { # evidence_of <gate_file>
     [[ $line =~ $re ]] && printf '%s %s\n' "${BASH_REMATCH[2]}" "${BASH_REMATCH[1]}"
   done < "$1"
 }
+# --- what was checked ------------------------------------------------------
+# A green check speaks for the code it ran on, and only that. `build` saves a list
+# of every file with its git hash in .bones/build.manifest and pins it (sha256) in
+# the signed gate record as "code: <sha>". Content only: committing the same files
+# changes nothing. .bones/ and -e evidence are left out (evidence has its own pin).
+
+auto_stage() { # first machine-verified stage, 0 when there is none
+  local i=1
+  while [ "$i" -le "$NSTAGES" ]; do
+    [ "${STAGE_GATE[$((i-1))]}" = auto ] && { printf '%s' "$i"; return; }
+    i=$((i+1))
+  done
+  printf 0
+}
+ship_stage() { # the owner's go-live gate: the first owner gate after the check
+  local i; i="$(auto_stage)"
+  while [ "$i" -lt "$NSTAGES" ]; do
+    i=$((i+1)); [ "${STAGE_GATE[$((i-1))]}" = owner ] && { printf '%s' "$i"; return; }
+  done
+  printf '%s' "$NSTAGES"
+}
+
+# "<mode> <hash>\t<path>" for the files as they are now, new ones included and ignored
+# ones not. Works on a copy of the index and a scratch object store, so the user's
+# repo is left exactly as it was.
+list_worktree() (
+  cd "$(target_dir)" || exit 1
+  idx="$(git rev-parse --git-path index 2>/dev/null)" || exit 1
+  tmp="$(mktemp -d)" || exit 1
+  trap 'rm -rf "$tmp"' EXIT
+  mkdir "$tmp/objects"
+  [ -f "$idx" ] && { cp "$idx" "$tmp/index" || exit 1; }
+  # git reads the existing blobs too: how it normalizes CRLF depends on them.
+  objs="$(cd "$(git rev-parse --git-path objects)" && pwd)" || exit 1
+  export GIT_INDEX_FILE="$tmp/index" GIT_OBJECT_DIRECTORY="$tmp/objects" GIT_ALTERNATE_OBJECT_DIRECTORIES="$objs"
+  git add -A . 2>/dev/null || exit 1
+  git -c core.quotePath=false ls-files -s | awk '{ m = $1 " " $2; sub(/^[^\t]*\t/, ""); print m "\t" $0 }'
+)
+list_commit() ( # list_commit <commit-ish>
+  cd "$(target_dir)" || exit 1
+  c="$(git rev-parse --verify -q "$1^{commit}")" || exit 1
+  git -c core.quotePath=false ls-tree -r "$c" | awk '{ m = $1 " " $3; sub(/^[^\t]*\t/, ""); print m "\t" $0 }'
+)
+
+checked_code() { # the "code:" pin of the live check: a sha256, "none" (no git), or nothing
+  local a; a="$(auto_stage)"
+  [ "$a" -gt 0 ] && gate_satisfied "$a" && sed -n 's/^code: //p' "$(gate_file "$a")" | head -1
+}
+save_manifest() { # snapshot the code that just passed; prints its pin
+  local m="$BONES_DIR/build.manifest" list
+  rm -f "$m"
+  list="$(list_worktree)" && [ -n "$list" ] || { printf 'none'; return; }
+  printf '%s\n' "$list" | atomic_write "$m"
+  sha_of "$m"
+}
+
+# Files that differ from the checked code, one per line; nothing when it is the same.
+# rc 1 (with a reason) when it can't be compared. EVIDENCE_NOW: -e files of the
+# approval in progress, not in a gate record yet.
+EVIDENCE_NOW=""
+code_changes() { # code_changes worktree | commit <commit-ish>
+  local m="$BONES_DIR/build.manifest" now skip="." i gf
+  [ -f "$m" ] || { printf '.bones/build.manifest is missing'; return 1; }
+  [ "$(sha_of "$m")" = "$(checked_code)" ] || { printf '.bones/build.manifest was edited'; return 1; }
+  if [ "$1" = commit ]; then now="$(list_commit "$2")" || { printf 'no commit "%s"' "$2"; return 1; }
+  else now="$(list_worktree)" || { printf 'git could not read the files'; return 1; }; fi
+  for i in $(seq 1 "$NSTAGES"); do
+    gf="$(gate_file "$i")"
+    [ -f "$gf" ] && skip="$skip$NL_$(evidence_of "$gf" | cut -d' ' -f2-)"
+  done
+  skip="$skip$NL_$EVIDENCE_NOW"
+  { cat "$m"; printf '%s\n' "$now"; } | LC_ALL=C sort | uniq -u | cut -f2- | LC_ALL=C sort -u \
+    | SKIP="$skip" awk 'BEGIN { n = split(ENVIRON["SKIP"], a, "\n"); for (i = 1; i <= n; i++) x[a[i]] = 1 }
+        $0 != "" && !($0 in x) && $0 !~ /^"?\.bones\//'
+}
+name_files() { # "a, b, c and 4 more"
+  printf '%s\n' "$1" | awk 'NR <= 3 { s = s (NR > 1 ? ", " : "") $0 } END { if (NR > 3) s = s " and " NR - 3 " more"; printf "%s", s }'
+}
+# Between the check and the go-live gate, the files that changed since the check
+# (or why that is unknown). Pipelines checked before 1.4.0 have no pin: never stale.
+stale_code() {
+  local cur a out; cur="$(state_get stage)"; a="$(auto_stage)"
+  [ "$a" -gt 0 ] && [ "$cur" -ge "$a" ] && [ "$cur" -le "$(ship_stage)" ] || return 0
+  case "$(checked_code)" in ''|none) return 0 ;; esac
+  out="$(code_changes worktree)" || out="${out:-could not compare it}"
+  printf '%s' "$out"
+}
+refuse_stale() {
+  local f; f="$(stale_code)"
+  [ -z "$f" ] || die "CHECK OUT OF DATE: the code changed since it was checked ($(name_files "$f")). Run 'backbones build' again."
+}
+
 json_str() { # json_str <text> -> a JSON string literal
   printf '"%s"' "$(printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' | tr '\t\n' '  ')"
 }
@@ -389,6 +487,18 @@ stage_line() { # stage_line <n> <current>
 
 # --- subcommands -----------------------------------------------------------
 
+# A finished pipeline (complete or killed) makes room for the next task. Its records
+# are archived and the ledger goes on, so one chain tells the project's whole story.
+pipeline_finished() { is_killed || [ "$(state_get stage)" -gt "$NSTAGES" ] 2>/dev/null; }
+archive_task() {
+  local arch f
+  arch="$BONES_DIR/gates/archive/$(now | tr ":" "-")-task-$(wc -l < "$BONES_DIR/ledger" | tr -d ' ')"
+  mkdir -p "$arch"
+  for f in "$BONES_DIR"/gates/*.ok "$BONES_DIR/killed.ok" "$BONES_DIR/build.manifest"; do
+    [ -f "$f" ] && mv "$f" "$arch/"
+  done
+}
+
 cmd_init() {
   local target="" name="" force=0 strict=false tmpl=""
   while getopts ":t:n:T:fH" o; do case "$o" in
@@ -405,23 +515,28 @@ cmd_init() {
   case "$name$target" in
     *'"'*|*'\'*|*$'\n'*) die "pipeline name and target path may not contain '\"', '\\' or newlines" ;;
   esac
-  local dir="$target/.bones"
+  local dir="$target/.bones" chained=0
   if [ -d "$dir" ] && [ "$force" -ne 1 ]; then
-    die "already initialized at $dir (use 'init -f' to reset, or 'status')"
+    BONES_DIR="$dir"; acquire_lock; load_stages
+    pipeline_finished || die "already initialized at $dir and not finished (see 'status'; 'kill' stops it, 'init -f' wipes it)"
+    chained=1
   fi
-  if [ -d "$dir" ] && ledger_sealed_in_head "$dir"; then
+  if [ "$chained" -eq 0 ] && [ -d "$dir" ] && ledger_sealed_in_head "$dir"; then
     die "this pipeline is sealed in git — replacing it would read as a rewrite. Run 'backbones reset -f', commit the removal of .bones/, then 'backbones init'."
   fi
-  rm -rf "$dir"; mkdir -p "$dir/gates"
+  if [ "$chained" -eq 1 ]; then archive_task; else rm -rf "$dir"; mkdir -p "$dir/gates"; fi
   printf '.lock/\n.tmp.*\n' > "$dir/.gitignore"   # runtime scratch never gets committed/anchored
+  printf '* -text\n' > "$dir/.gitattributes"        # hashed files: git must not convert line endings
   local created; created="$(now)"
   write_state "$dir" "$name" "$target" 1 "$created" "$strict"
+  set_status_in "$dir" active
   BONES_DIR="$dir"
-  acquire_lock
+  [ "$chained" -eq 1 ] || acquire_lock
   write_pipeline_tsv "$dir/pipeline.tsv"   # freeze the chosen template into this pipeline
   load_stages                              # use it from here on
-  : > "$dir/ledger"
-  # Genesis link: anchors the chain to this pipeline's identity + stage list.
+  [ "$chained" -eq 1 ] || : > "$dir/ledger"
+  # Genesis link: anchors the chain to this pipeline's identity + stage list. On a
+  # finished pipeline it opens the next task and revokes every gate before it.
   ledger_append init 0 genesis "$(printf '%s|%s|%s|%s' "$name" "$target" "$created" "$TEMPLATE" | sha_stdin)"
   journal init "pipeline \"$name\" initialized (template=$TEMPLATE, strict=$strict, $NSTAGES stages)"
   printf 'backbones: initialized pipeline "%s" at %s\n' "$name" "$dir"
@@ -438,6 +553,43 @@ cmd_init() {
   printf '\n'
   cmd_status
 }
+
+# quick — the three-step flow for small changes: say it, check it, get the owner's yes.
+cmd_quick() {
+  local goal="" check="" name="" dir
+  local -a flags=()
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      -c) [ $# -gt 1 ] || die "-c needs an argument"; check="$2"; shift 2 ;;
+      -n) [ $# -gt 1 ] || die "-n needs an argument"; name="$2"; shift 2 ;;
+      -H) flags+=(-H); shift ;;
+      -*) die "unknown flag $1" ;;
+      *) goal="${goal:+$goal }$1"; shift ;;
+    esac
+  done
+  [ -n "$goal" ] || die "say what you want: backbones quick [-c \"<check command>\"] \"fix the login button\""
+  thin_note "$goal" && die "goal too thin — say what you want to change"
+  case "$check" in *$'\n'*) die "the check must be one line — put longer checks in a script" ;; esac
+  if dir="$(find_bones)"; then
+    BONES_DIR="$dir"; load_stages
+    pipeline_finished || die "a task is still open here: $(task_goal). Finish it ('backbones status'), or $OWNER stops it with: backbones kill -q \"<their words>\" -r \"<why>\""
+    dir="${dir%/*}"
+  else
+    dir="$(git rev-parse --show-toplevel 2>/dev/null)" || dir="$PWD"
+  fi
+  if [ -z "$check" ]; then
+    [ -s "$dir/.bones/check" ] || die "which command proves it works? e.g. backbones quick -c \"npm test\" \"$goal\" (asked once, then remembered)"
+  fi
+  BONES_DIR=""
+  cmd_init -t "$dir" -T quick -n "${name:-$(basename "$dir")}" ${flags[@]+"${flags[@]}"} >/dev/null
+  [ -z "$check" ] || printf '%s\n' "$check" > "$BONES_DIR/check"
+  sign_gate 1 agent "$goal"
+  advance >/dev/null
+  printf 'backbones: %s\n' "$goal"
+  printf '  1. make the change\n  2. backbones build                     runs: %s\n' "$(cat "$BONES_DIR/check")"
+  printf '  3. backbones approve -q "<%s'\''s words>"   then it can go live\n' "$OWNER"
+}
+task_goal() { head -1 "$(gate_file 1)" 2>/dev/null | cut -d'|' -f4- | sed 's/^ *//'; }
 
 cmd_status() {
   BONES_DIR="${BONES_DIR:-$(find_bones)}" || die "no .bones here — run 'backbones init -t <dir>' first"
@@ -475,13 +627,18 @@ cmd_status() {
   local n=1; while [ "$n" -le "$NSTAGES" ]; do stage_line "$n" "$cur"; n=$((n+1)); done
   printf '\n'
   local gt="${STAGE_GATE[$((cur-1))]}"
-  if gate_satisfied "$cur"; then
+  local stale; stale="$(stale_code)"
+  if [ -n "$stale" ]; then
+    printf 'CHECK OUT OF DATE — the code changed since it was checked: %s.\n  Run `backbones build` again.\n' "$(name_files "$stale")"
+  elif gate_satisfied "$cur"; then
     printf 'current gate satisfied ✓ — run `backbones next` to advance.\n'
   else
     case "$gt" in
       owner) printf 'GATE OPEN [owner] — this is %s'\''S call. Do stage %s, ask them, then record their\n  verbatim words: `backbones approve -q "<their exact words>" "<note>"`.\n  No quote = no approval. If they are unreachable, the gate stays open.\n' "$(OWNER_UP)" "$cur" ;;
       agent) printf 'GATE OPEN [agent] — do stage %s, then record a substantive note (+ evidence):\n  `backbones approve [-e <file>]... "<what was done and verified>"`.\n' "$cur" ;;
-      auto)  printf 'GATE OPEN [auto] — machine-verified. Run `backbones build -c "<acceptance_cmd>" -s <spec> [...]`;\n  it passes only on loop.sh exit 0.\n  No test harness yet (e.g. a static site)? Copy %s/scripts/acceptance-example.sh\n  into the target as check.sh, add real assertions, then: backbones build -c "./check.sh".\n' "$SKILL_DIR" ;;
+      auto)  if [ -s "$BONES_DIR/check" ]; then
+               printf 'GATE OPEN [auto] — make the change, then run `backbones build`.\n  It passes only if this succeeds: %s\n' "$(cat "$BONES_DIR/check")"
+             else printf 'GATE OPEN [auto] — machine-verified. Run `backbones build -c "<acceptance_cmd>" -s <spec> [...]`;\n  it passes only on loop.sh exit 0.\n  No test harness yet (e.g. a static site)? Copy %s/scripts/acceptance-example.sh\n  into the target as check.sh, add real assertions, then: backbones build -c "./check.sh".\n' "$SKILL_DIR"; fi ;;
       step)  printf 'STEP — do stage %s, then `backbones next` (no approval needed).\n' "$cur" ;;
     esac
   fi
@@ -512,9 +669,32 @@ status_json() {
   else
     printf '  "current": null,\n'
   fi
+  local stale; stale="$(stale_code)"
+  printf '  "check_stale": %s,\n' "$([ -n "$stale" ] && echo true || echo false)"
   printf '  "owner": %s,\n' "$(json_str "$OWNER")"
   printf '  "head": "%s"\n' "$(chain_head)"
   printf '}\n'
+}
+
+thin_note() { # a gate record must say something; "approved" says nothing
+  case "$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')" in
+    ""|approved|approve|ok|done|lgtm|yes) return 0 ;;
+  esac
+  return 1
+}
+# Write a gate record and sign it into the chain.
+sign_gate() { # sign_gate <stage> <gate type> <note> [<owner quote>] [<evidence lines>]
+  local gf key; gf="$(gate_file "$1")"; key="${STAGE_KEYS[$(($1-1))]}"
+  {
+    printf '%s | %s | %s | %s\n' "$(now)" "$key" "$2" "$3"
+    [ -n "${4:-}" ] && printf 'owner-quote: "%s"\n' "$4"
+    [ -n "${5:-}" ] && printf '%s' "$5"
+    printf 'git: %s\n' "$(git_ref)"
+  } > "$gf"
+  # binds note+quote+evidence+commit
+  ledger_append approve "$1" "$2" "$(sha_of "$gf")" "$(gate_rel "$1")"
+  [ "$2" = "owner" ] && sign_head    # optional GPG non-repudiation on owner consent
+  journal approve "stage $1 ($key) — $3"
 }
 
 cmd_approve() {
@@ -539,11 +719,9 @@ cmd_approve() {
   shift $((OPTIND-1))
   local note="${*:-}"
 
-  # A gate record must say something. "approved" says nothing.
-  case "$(printf '%s' "$note" | tr '[:upper:]' '[:lower:]')" in
-    ""|approved|approve|ok|done|lgtm|yes)
-      die "note too thin — record WHAT was decided/verified, not just that it was" ;;
-  esac
+  # In quick mode the goal is the note: the owner only has to say yes.
+  [ -z "$note" ] && [ "$FLOW" = auto ] && [ "$gt" = owner ] && note="go for: $(task_goal)"
+  thin_note "$note" && die "note too thin — record WHAT was decided/verified, not just that it was"
 
   if [ "$gt" = "owner" ]; then
     if [ "$strict" = "true" ] && [ ! -t 0 ]; then
@@ -559,28 +737,20 @@ cmd_approve() {
     for f in "${evidence[@]}"; do
       [ -e "$f" ] || die "evidence file not found: $f"
       [ -f "$f" ] || die "evidence must be a file (got a directory or special file): $f"
+      EVIDENCE_NOW="$EVIDENCE_NOW$NL_$(evidence_rel "$f")"
       ev_lines="${ev_lines}evidence: $(evidence_rel "$f") (sha256:$(sha_of "$f"))
 "
     done
-  elif printf '%s' "$EVIDENCE_STAGES" | grep -q " $cur "; then
+  elif [ "${EVIDENCE_STAGES#*" $cur "}" != "$EVIDENCE_STAGES" ]; then
     printf 'backbones: WARNING — stage %s usually has artifacts (spec/review/staging logs). Approving with no -e evidence weakens the audit trail.\n' "$cur" >&2
   fi
 
-  local gf; gf="$(gate_file "$cur")"
-  {
-    printf '%s | %s | %s | %s\n' "$(now)" "${STAGE_KEYS[$((cur-1))]}" "$gt" "$note"
-    [ -n "$quote" ] && printf 'owner-quote: "%s"\n' "$quote"
-    [ -n "$ev_lines" ] && printf '%s' "$ev_lines"
-    printf 'git: %s\n' "$(git_ref)"
-  } > "$gf"
-  # Sign this gate into the tamper-evident chain (binds note+quote+evidence+commit).
-  ledger_append approve "$cur" "$gt" "$(sha_of "$gf")" "$(gate_rel "$cur")"
-  [ "$gt" = "owner" ] && sign_head    # optional GPG non-repudiation on owner consent
-  journal approve "stage $cur (${STAGE_KEYS[$((cur-1))]}) — $note"
+  [ "$gt" = "owner" ] && refuse_stale
+  sign_gate "$cur" "$gt" "$note" "$quote" "$ev_lines"
   printf 'backbones: gate %s. %s approved — "%s"\n' "$cur" "${STAGE_TITLES[$((cur-1))]}" "$note"
   [ -n "$quote" ] && printf '       owner quote on record: "%s"\n' "$quote"
   printf '       signed into audit chain @ %s (head %s…)\n' "$(git_ref)" "$(chain_head | cut -c1-12)"
-  printf 'run `backbones next` to advance.\n'
+  if [ "$FLOW" = auto ]; then advance; else printf 'run `backbones next` to advance.\n'; fi
 }
 
 cmd_build() {
@@ -590,7 +760,21 @@ cmd_build() {
   local cur target
   cur="$(state_get stage)"; target="$(target_dir)"
   is_killed && die "pipeline was KILLED — no build to run. Revive with 'backbones back -s <n> -r \"<reason>\"' if $OWNER reverses."
-  [ "$cur" -le "$NSTAGES" ] 2>/dev/null || die "pipeline already complete"
+  [ "$cur" -le "$NSTAGES" ] 2>/dev/null || die "pipeline already complete — start the next task with 'backbones quick \"<goal>\"' or 'backbones init'"
+  # The saved check (quick -c) applies when no -c is given.
+  local o has_c=0 a
+  OPTIND=1
+  while getopts ":t:c:s:r:R:n:" o; do [ "$o" = c ] && has_c=1; done
+  if [ "$has_c" -eq 0 ] && [ -s "$BONES_DIR/check" ]; then set -- -c "$(cat "$BONES_DIR/check")" "$@"; has_c=1; fi
+  # Checking again from a later stage (the code changed) means going back to the check:
+  # what was reviewed or approved since was about the old code.
+  a="$(auto_stage)"
+  if [ "$a" -gt 0 ] && [ "$cur" -gt "$a" ] && [ "$cur" -le "$(ship_stage)" ]; then
+    [ "$has_c" -eq 1 ] || die "which check? backbones build -c \"<acceptance command>\""
+    go_back "$a" "checking the code again" >/dev/null
+    printf 'backbones: back to stage %s to check the code again; approvals since the last check are archived.\n' "$a"
+    cur="$a"
+  fi
   [ "${STAGE_GATE[$((cur-1))]}" = "auto" ] || die "build is only valid on an AUTO (machine-verified) gate — stage $cur is a ${STAGE_GATE[$((cur-1))]} gate. Advance to the build stage first."
   local build_idx="$cur"
   [ -x "$LOOP_SH" ] || [ -f "$LOOP_SH" ] || die "loop.sh not found at $LOOP_SH (set BONES_LOOP_SH to override)"
@@ -598,13 +782,18 @@ cmd_build() {
   # Config/env `reviewer` is the default -R; an explicit -R in the args wins
   # (loop.sh's getopts keeps the last value).
   if bash "$LOOP_SH" -t "$target" -R "$REVIEWER" "$@"; then
+    local code; code="$(save_manifest)"
     {
       printf '%s | %s | auto | loop.sh exit 0 (machine-verified; args: %s)\n' "$(now)" "${STAGE_KEYS[$((build_idx-1))]}" "$*"
+      printf 'code: %s\n' "$code"
       printf 'git: %s\n' "$(git_ref)"
     } > "$(gate_file "$build_idx")"
     ledger_append build "$build_idx" auto "$(sha_of "$(gate_file "$build_idx")")" "$(gate_rel "$build_idx")"
     journal build "loop.sh exit 0 (args: $*)"
-    printf '\nbackbones: build gate PASSED (verified by loop.sh exit 0; signed into chain). Run `backbones next`.\n'
+    local fresh; fresh="$(git -C "$target" ls-files -o --exclude-standard 2>/dev/null | grep -v '^\.bones/')"
+    [ -z "$fresh" ] || printf '\nbackbones: files git does not know yet: %s.\n       Commit them with the rest. If they should not be, ignore them and run build again.\n' "$(name_files "$fresh")"
+    printf '\nbackbones: build gate PASSED (verified by loop.sh exit 0; signed into chain).\n'
+    if [ "$FLOW" = auto ]; then advance; else printf 'Run `backbones next`.\n'; fi
   else
     local rc=$?
     journal build "loop.sh exit $rc — gate stays closed"
@@ -617,6 +806,9 @@ cmd_next() {
   BONES_DIR="$(find_bones)" || die "no .bones here — run 'backbones init' first"
   acquire_lock
   bootstrap
+  advance
+}
+advance() { # one stage forward, if its gate is satisfied (lock held, config loaded)
   local cur name target created strict updated
   cur="$(state_get stage)"; name="$(state_get name)"
   target="$(target_dir)"; created="$(state_get created)"; strict="$(state_get strict)"
@@ -636,6 +828,7 @@ cmd_next() {
       *)     die "GATE CLOSED: stage $cur (${STAGE_TITLES[$((cur-1))]}) needs sign-off. Run: backbones approve \"<note>\"" ;;
     esac
   fi
+  refuse_stale
   # How long this stage took (entry time = state.updated, set when we landed on it).
   local secs dur=""
   secs="$(elapsed_since "$updated" 2>/dev/null)" && dur="$(human_dur "$secs")"
@@ -645,6 +838,7 @@ cmd_next() {
   if [ "$nxt" -gt "$NSTAGES" ]; then
     local total=""; secs="$(elapsed_since "$created" 2>/dev/null)" && total="$(human_dur "$secs")"
     journal "done" "all $NSTAGES stages complete${total:+ (total: $total)}"
+    [ "$FLOW" = auto ] && { printf 'backbones: ✓ checked and approved — this code can go live.\n'; return; }
     printf 'backbones: stage %s complete%s. 🎉 ALL STAGES DONE — pipeline shipped & gated end to end.%s\n' \
       "$cur" "${dur:+ ($dur)}" "${total:+  total: $total}"
   else
@@ -665,13 +859,16 @@ cmd_back() {
   esac; done
   case "$to" in (''|*[!0-9]*) die "back needs -s <stage_number> to return to" ;; esac
   [ -n "$reason" ] || die "back needs -r \"<reason>\" — regressions are part of the audit trail"
-  local cur name target created strict
+  go_back "$to" "$reason"
+}
+go_back() { # go_back <stage> <reason> (lock held, config loaded)
+  local to="$1" reason="$2" cur name target created strict
   cur="$(state_get stage)"; name="$(state_get name)"
   target="$(target_dir)"; created="$(state_get created)"; strict="$(state_get strict)"
   [ "$to" -ge 1 ] && [ "$to" -le "$NSTAGES" ] || die "stage must be 1..$NSTAGES"
   [ "$to" -le "$cur" ] || die "back only goes backward (you are at stage $cur); use gates + next to go forward"
   # Archive (don't delete) every gate record from the target stage on — audit trail survives.
-  local arch; arch="$BONES_DIR/gates/archive/$(now | tr ":" "-")-back-to-$to"
+  local arch; arch="$BONES_DIR/gates/archive/$(now | tr ":" "-")-back-to-$to-$(wc -l < "$BONES_DIR/ledger" | tr -d ' ')"
   local n="$to" moved=0
   while [ "$n" -le "$NSTAGES" ]; do
     if [ -f "$(gate_file "$n")" ]; then
@@ -819,6 +1016,8 @@ cmd_verify() {
       back)
         case "$st" in ''|*[!0-9]*) ;; *) back_at[$st]="$n" ;; esac
         back_any="$n" ;;
+      # The first link of the next task: everything before it is closed.
+      init) [ "$n" -gt 1 ] && { back_at[1]="$n"; back_any="$n"; } ;;
       kill) kill_at="$n"; kill_sha="$csha" ;;
     esac
   done < "$ledger"
@@ -993,6 +1192,7 @@ cmd_stats() {
   while IFS='|' read -r ts ev rest; do
     ev="$(printf '%s' "$ev" | tr -d '[:space:]')"
     case "$ev" in
+      init) t_secs=(); t_count=(); backs=0; back_list="" ;;   # only the current task
       timing)
         st="$(printf '%s' "$rest" | sed -nE 's/.*stage ([0-9]+).*/\1/p')"
         s="$(printf '%s' "$rest" | sed -nE 's/.*\(([0-9]+)s\)[[:space:]]*$/\1/p')"
@@ -1028,6 +1228,7 @@ cmd_config() {
   printf '  template  %s\n' "$TEMPLATE"
   printf '  reviewer  %s\n' "$REVIEWER"
   printf '  sign      %s\n' "$SIGN"
+  printf '  push_free %s\n' "${PUSH_FREE:-(none)}"
   printf '\n  sources (last wins): defaults'
   [ -f "$HOME/.bonesrc" ] && printf ' → ~/.bonesrc'
   [ -n "${BONES_DIR:-}" ] && [ -f "$BONES_DIR/config" ] && printf ' → .bones/config'
@@ -1066,6 +1267,8 @@ cmd_doctor() {
     command -v gpg >/dev/null 2>&1 && printf '  ✓ gpg — signing enabled and available\n' \
       || printf '  ✗ sign=1 but gpg not found — owner gates cannot be signed\n'
   else printf '  • signing off (set sign=1 in ~/.bonesrc to enable GPG)\n'; fi
+  if grep -qsE 'bones\.sh\\?" hook"' "$PWD/.claude/settings.local.json"; then printf '  ✓ push guard on for this project\n'
+  else printf '  • push guard off here (backbones guard on, for Claude Code)\n'; fi
   command -v backbones >/dev/null 2>&1 && printf '  ✓ backbones on PATH — %s\n' "$(command -v backbones)" \
     || printf '  • backbones not on PATH — symlink scripts/backbones.sh into ~/.local/bin\n'
 }
@@ -1111,13 +1314,16 @@ backbones $BONES_VERSION — the gated, tamper-evident ship pipeline
 Usage: backbones <command> [options]
 
 Pipeline
+  quick [-c "check"] "goal"
+                         small change in 3 steps: quick, build, approve (-c is remembered)
   init -t <dir> [-n name] [-T template] [-H] [-f]
-                         start a pipeline in <dir> (-T code|ops|research, -H strict owner gates)
+                         start a pipeline in <dir> (-T code|ops|research|quick, -H strict owner gates)
   status [--json]        where am I, which gate is open, what to do next (default command)
   approve [-q "quote"] [-e file]... "note"
                          satisfy the current owner/agent gate (owner gates need -q)
-  build -c "cmd" [-s spec] [-r rubric] [-R auto|codex|gemini|none] [-n max]
-                         the auto gate: passes only when the acceptance command exits 0
+  build [-c "cmd"] [-s spec] [-r rubric] [-R auto|codex|gemini|none] [-n max]
+                         the auto gate: passes only when the acceptance command exits 0,
+                         and holds only while the code stays the same
   next                   advance one stage, only if the current gate is satisfied
   back -s <n> -r "why"   go back to stage <n> (archives gates, keeps the audit trail)
   kill -q "quote" -r "why"
@@ -1131,6 +1337,9 @@ Audit
   seal                   verify, then git-commit .bones/ (the external anchor)
   stats                  per-stage time and regressions
 
+Claude Code
+  guard on|off|status    refuse git push and production deploys until the owner said yes
+
 Setup
   config                 show resolved settings (~/.bonesrc -> .bones/config -> BONES_* env)
   doctor                 check the environment (sha256, git, loop.sh, gpg, PATH)
@@ -1141,11 +1350,21 @@ Docs: https://github.com/xvibessss/backbones
 EOF
 }
 
+# The push guard lives in its own file: only these two commands need it.
+load_guard() {
+  [ -f "$SCRIPT_DIR/guard.sh" ] || die "guard.sh not found beside $SCRIPT_DIR/backbones.sh — reinstall with install.sh"
+  # shellcheck source=scripts/guard.sh
+  . "$SCRIPT_DIR/guard.sh"
+}
+
 # --- dispatch --------------------------------------------------------------
 BONES_DIR="${BONES_DIR:-}"
 sub="${1:-status}"; shift || true
 case "$sub" in
   init)    cmd_init "$@" ;;
+  quick)   cmd_quick "$@" ;;
+  guard)   load_guard; load_config; cmd_guard "$@" ;;
+  hook)    load_guard; cmd_hook ;;
   status)  cmd_status "$@" ;;
   approve) cmd_approve "$@" ;;
   build)   cmd_build "$@" ;;

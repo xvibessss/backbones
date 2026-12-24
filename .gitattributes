@@ -1,0 +1,7 @@
+# These run in Git Bash on Windows, where CRLF line endings break them.
+*.sh        text eol=lf
+*.awk       text eol=lf
+*.bash      text eol=lf
+*.tsv       text eol=lf
+completions/_backbones text eol=lf
+bonesrc.example text eol=lf
